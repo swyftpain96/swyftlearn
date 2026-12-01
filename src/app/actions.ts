@@ -3,10 +3,11 @@
 import { randomBytes } from 'node:crypto';
 import { headers } from 'next/headers';
 import type { InquiryFormData, ServerInquiryResponse } from '../types';
-import { sendEmail, type MailDeliveryResult } from '../lib/mailer';
+import { sendEmail, formatMailError, type MailDeliveryResult } from '../lib/mailer';
 import { extractIp, buildFingerprint } from '../lib/request-context';
 
-const TARGET_EMAIL = process.env.MENTOR_EMAIL?.trim() || 'nikolamatic225@gmail.com';
+const TARGET_EMAIL =
+  process.env.MENTOR_EMAIL?.trim().replace(/^["']|["']$/g, '') || 'nikolamatic225@gmail.com';
 
 let serverInquiryCounter = 0;
 
@@ -241,7 +242,7 @@ export async function sendInquiryEmail(
       text: emailText,
     });
   } catch (sendErr) {
-    const errorMsg = sendErr instanceof Error ? sendErr.message : String(sendErr);
+    const errorMsg = formatMailError(sendErr);
     console.error('❌ [MAIL ERROR] Failed to send inquiry email:', errorMsg);
     deliveryResult = {
       delivered: false,
