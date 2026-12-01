@@ -1,3 +1,7 @@
 node_modules
-dist
+.next
+out
 .env
+.env*.local
+next-env.d.ts
+tsconfig.tsbuildinfo

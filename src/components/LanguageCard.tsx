@@ -1,6 +1,6 @@
 import React from 'react';
-import type { Language } from '../types/index.ts';
-import { LanguageBadge } from './LanguageBadge.tsx';
+import type { Language } from '../types';
+import { LanguageBadge } from './LanguageBadge';
 
 export interface LanguageCardProps {
   categoryTitle: string;

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Translator } from './Translator.tsx';
+import { Translator } from './Translator';
 
 export function Hero() {
   return (

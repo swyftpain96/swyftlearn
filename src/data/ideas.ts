@@ -1,4 +1,4 @@
-import type { LangIdeas } from '../types/index.ts';
+import type { LangIdeas } from '../types';
 
 export const IDEAS: readonly LangIdeas[] = [
   {

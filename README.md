@@ -1,40 +1,29 @@
-# Vite + RSC
+# SwyftPain — Language & Code Mentorship
 
-This example shows how to set up a React application with [Server Component](https://react.dev/reference/rsc/server-components) features on Vite using [`@vitejs/plugin-rsc`](https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-rsc).
+Next.js (App Router) landing page and mentorship inquiry app for spoken and programming languages, ready for deployment on Vercel.
 
-[![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/vitejs/vite-plugin-react/tree/main/packages/plugin-rsc/examples/starter)
+## Local Development
 
-```sh
-# run dev server
+```bash
+npm install
 npm run dev
-
-# build for production and preview
-npm run build
-npm run preview
 ```
 
-## API usage
+Open `http://localhost:3000`.
 
-See [`@vitejs/plugin-rsc`](https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-rsc) for the documentation.
+## Environment Variables (Vercel & Local)
 
-- [`vite.config.ts`](./vite.config.ts)
-  - `@vitejs/plugin-rsc/plugin`
-- [`./src/framework/entry.rsc.tsx`](./src/framework/entry.rsc.tsx)
-  - `@vitejs/plugin-rsc/rsc/server`
-  - `import.meta.viteRsc.loadModule`
-- [`./src/framework/entry.ssr.tsx`](./src/framework/entry.ssr.tsx)
-  - `@vitejs/plugin-rsc/ssr`
-  - `getClientEntryUrl`
-  - `rsc-html-stream/server`
-- [`./src/framework/entry.browser.tsx`](./src/framework/entry.browser.tsx)
-  - `@vitejs/plugin-rsc/browser`
-  - `rsc-html-stream/client`
+Configure these variables in `.env.local` locally or in **Vercel Project Settings → Environment Variables**:
 
-## Notes
+- `MENTOR_EMAIL` — Destination email for mentorship inquiries (defaults to `nikolamatic225@gmail.com`)
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` — SMTP relay credentials (e.g., `smtp.gmail.com` on port `465` with a Gmail App Password)
+- `RESEND_API_KEY` — Optional Resend API key (takes priority if set)
 
-- [`./src/framework/entry.{browser,rsc,ssr}.tsx`](./src/framework) (with inline comments) provides an overview of how low level RSC (React flight) API can be used to build RSC framework.
-- You can use [`vite-plugin-inspect`](https://github.com/antfu-collective/vite-plugin-inspect) to understand how `"use client"` and `"use server"` directives are transformed internally.
+See `.env.example` for reference.
 
-## Deployment
+## Deploying to Vercel
 
-See [vite-plugin-rsc-deploy-example](https://github.com/hi-ogawa/vite-plugin-rsc-deploy-example)
+1. Push this repository to GitHub (never commit `.env` or `.env.local`).
+2. Import the project in Vercel (framework preset: **Next.js**).
+3. Add the environment variables above in Vercel Project Settings.
+4. Deploy.

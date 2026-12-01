@@ -1,8 +1,6 @@
 import net from 'node:net';
 import tls from 'node:tls';
 import dns from 'node:dns/promises';
-import fs from 'node:fs';
-import path from 'node:path';
 
 export interface EmailOptions {
   from: string;
@@ -18,42 +16,6 @@ export interface MailDeliveryResult {
   method: 'smtp' | 'resend' | 'direct-mx' | 'none';
   message: string;
   error?: string;
-}
-
-/**
- * Ensures .env is actively loaded into process.env if not already present.
- */
-function ensureEnvLoaded() {
-  if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
-    try {
-      if (typeof process.loadEnvFile === 'function') {
-        process.loadEnvFile();
-      } else {
-        // Fallback simple parser if running on an older runtime
-        const envPath = path.resolve(process.cwd(), '.env');
-        if (fs.existsSync(envPath)) {
-          const content = fs.readFileSync(envPath, 'utf-8');
-          for (const line of content.split('\n')) {
-            const trimmed = line.trim();
-            if (!trimmed || trimmed.startsWith('#')) continue;
-            const eqIdx = trimmed.indexOf('=');
-            if (eqIdx !== -1) {
-              const key = trimmed.slice(0, eqIdx).trim();
-              let val = trimmed.slice(eqIdx + 1).trim();
-              if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-                val = val.slice(1, -1);
-              }
-              if (!process.env[key]) {
-                process.env[key] = val;
-              }
-            }
-          }
-        }
-      }
-    } catch {
-      // ignore
-    }
-  }
 }
 
 /**
@@ -83,7 +45,6 @@ function sendSmtpRaw({
 }): Promise<void> {
   return new Promise((resolve, reject) => {
     let socket: net.Socket | tls.TLSSocket;
-    let timer: NodeJS.Timeout;
 
     const cleanup = () => {
       clearTimeout(timer);
@@ -92,7 +53,7 @@ function sendSmtpRaw({
       }
     };
 
-    timer = setTimeout(() => {
+    const timer = setTimeout(() => {
       cleanup();
       reject(new Error(`SMTP connection timed out after ${timeoutMs}ms connecting to ${host}:${port}`));
     }, timeoutMs);
@@ -105,7 +66,6 @@ function sendSmtpRaw({
           const lines = buffer.split('\r\n');
           for (let i = 0; i < lines.length - 1; i++) {
             const line = lines[i];
-            // Multi-line response completes when 4th character is a space
             if (line && line.length >= 4 && line[3] === ' ') {
               const code = parseInt(line.substring(0, 3), 10);
               buffer = lines.slice(i + 1).join('\r\n');
@@ -131,28 +91,27 @@ function sendSmtpRaw({
       const resp = await readResponse();
       const expected = Array.isArray(expectedCode) ? expectedCode : [expectedCode];
       if (!expected.includes(resp.code)) {
-        throw new Error(`SMTP command failed [${cmd.substring(0, 15)}...]: expected ${expected.join('/')}, got ${resp.code} (${resp.text})`);
+        throw new Error(
+          `SMTP command failed [${cmd.substring(0, 15)}...]: expected ${expected.join('/')}, got ${resp.code} (${resp.text})`
+        );
       }
       return resp;
     };
 
     const runConversation = async () => {
       try {
-        // 1. Initial banner
         const banner = await readResponse();
         if (banner.code !== 220) {
           throw new Error(`Invalid greeting: ${banner.code} ${banner.text}`);
         }
 
-        // 2. EHLO
         await sendCommand('EHLO swyftpain.dev', 250);
 
-        // 3. STARTTLS if unencrypted on port 587 or 25
         if (!secure && port === 587) {
           await sendCommand('STARTTLS', 220);
           socket = tls.connect({
             socket: socket as net.Socket,
-            rejectUnauthorized: false,
+            servername: host,
           });
           await new Promise<void>((res, rej) => {
             socket.once('secureConnect', () => res());
@@ -161,18 +120,15 @@ function sendSmtpRaw({
           await sendCommand('EHLO swyftpain.dev', 250);
         }
 
-        // 4. Authenticate if credentials provided
         if (user && pass) {
           await sendCommand('AUTH LOGIN', 334);
           await sendCommand(Buffer.from(user).toString('base64'), 334);
           await sendCommand(Buffer.from(pass).toString('base64'), 235);
         }
 
-        // 5. Envelope
         await sendCommand(`MAIL FROM:<${from}>`, 250);
         await sendCommand(`RCPT TO:<${to}>`, [250, 251]);
 
-        // 6. Data payload
         await sendCommand('DATA', 354);
         socket.write(data.replace(/\r?\n/g, '\r\n') + '\r\n.\r\n');
         const dataResp = await readResponse();
@@ -180,7 +136,6 @@ function sendSmtpRaw({
           throw new Error(`Failed to transmit message DATA: ${dataResp.code} ${dataResp.text}`);
         }
 
-        // 7. QUIT
         try {
           await sendCommand('QUIT', 221);
         } catch {
@@ -195,9 +150,8 @@ function sendSmtpRaw({
       }
     };
 
-    // Connect
     if (secure) {
-      socket = tls.connect(port, host, { rejectUnauthorized: false }, () => {
+      socket = tls.connect(port, host, { servername: host }, () => {
         runConversation();
       });
     } else {
@@ -213,18 +167,21 @@ function sendSmtpRaw({
   });
 }
 
+function sanitizeHeaderValue(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').trim();
+}
+
 /**
  * Format standard RFC 822 email message.
  */
 function buildRfc822(options: EmailOptions, envelopeFrom: string): string {
-  const fromHeader = options.fromName
-    ? `"${options.fromName.replace(/"/g, '')}" <${envelopeFrom}>`
-    : envelopeFrom;
+  const safeName = options.fromName ? sanitizeHeaderValue(options.fromName).replace(/"/g, '') : '';
+  const fromHeader = safeName ? `"${safeName}" <${envelopeFrom}>` : envelopeFrom;
 
   const headers = [
     `From: ${fromHeader}`,
-    `To: <${options.to}>`,
-    `Subject: ${options.subject}`,
+    `To: <${sanitizeHeaderValue(options.to)}>`,
+    `Subject: ${sanitizeHeaderValue(options.subject)}`,
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: <${Date.now()}.${Math.random().toString(36).substring(2)}@swyftpain.dev>`,
     `MIME-Version: 1.0`,
@@ -233,7 +190,7 @@ function buildRfc822(options: EmailOptions, envelopeFrom: string): string {
   ];
 
   if (options.replyTo) {
-    headers.push(`Reply-To: <${options.replyTo}>`);
+    headers.push(`Reply-To: <${sanitizeHeaderValue(options.replyTo)}>`);
   }
 
   return headers.join('\r\n') + '\r\n\r\n' + options.text;
@@ -271,12 +228,9 @@ async function sendViaResend(options: EmailOptions, apiKey: string): Promise<Mai
 }
 
 /**
- * Main email dispatcher that handles SMTP, Resend, or direct MX routing.
+ * Main email dispatcher that handles Resend, SMTP, or direct MX routing.
  */
 export async function sendEmail(options: EmailOptions): Promise<MailDeliveryResult> {
-  // Ensure .env is loaded into process.env
-  ensureEnvLoaded();
-
   // 1. Try Resend if API key is provided
   const resendKey = process.env.RESEND_API_KEY?.trim();
   if (resendKey) {
@@ -294,18 +248,14 @@ export async function sendEmail(options: EmailOptions): Promise<MailDeliveryResu
 
   const smtpHost = rawHost || (rawUser?.includes('@gmail.com') ? 'smtp.gmail.com' : undefined);
   const smtpUser = rawUser;
-  // Clean app password of spaces (Google's "xxxx xxxx xxxx xxxx" display format)
   const smtpPass = rawPass ? rawPass.replace(/\s+/g, '') : undefined;
 
   if (smtpHost && smtpUser && smtpPass) {
     const port = parseInt(process.env.SMTP_PORT || '465', 10);
     const secure = process.env.SMTP_SECURE === 'true' || port === 465;
 
-    // With Gmail and authenticated SMTP, envelope sender must be the authenticated user
     const envelopeFrom = smtpUser;
     const rfc822 = buildRfc822(options, envelopeFrom);
-
-    console.log(`[Mailer] Connecting to SMTP relay at ${smtpHost}:${port} (secure=${secure}) as ${smtpUser}...`);
 
     try {
       await sendSmtpRaw({
@@ -320,7 +270,6 @@ export async function sendEmail(options: EmailOptions): Promise<MailDeliveryResu
         timeoutMs: 15000,
       });
 
-      console.log(`[Mailer] Successfully transmitted email to ${options.to} via ${smtpHost}`);
       return {
         delivered: true,
         method: 'smtp',
@@ -333,7 +282,7 @@ export async function sendEmail(options: EmailOptions): Promise<MailDeliveryResu
     }
   }
 
-  // 3. Fallback: Try direct MX lookup and delivery (for gmail.com)
+  // 3. Fallback: Try direct MX lookup and delivery
   const domain = options.to.split('@')[1];
   if (domain) {
     try {
@@ -342,8 +291,6 @@ export async function sendEmail(options: EmailOptions): Promise<MailDeliveryResu
 
       if (mxRecords.length > 0 && mxRecords[0]?.exchange) {
         const mxHost = mxRecords[0].exchange;
-        console.log(`[Mailer] Attempting direct MX delivery to ${mxHost}:25...`);
-
         const rfc822 = buildRfc822(options, options.from);
         await sendSmtpRaw({
           host: mxHost,
@@ -363,15 +310,14 @@ export async function sendEmail(options: EmailOptions): Promise<MailDeliveryResu
       }
     } catch (err) {
       const errStr = err instanceof Error ? err.message : String(err);
-      console.warn(`[Mailer] Direct MX delivery attempt failed (${errStr}). Port 25 is typically blocked by home ISPs.`);
+      console.warn(`[Mailer] Direct MX delivery attempt failed (${errStr}).`);
     }
   }
 
-  // If credentials are missing
   return {
     delivered: false,
     method: 'none',
-    message: 'SMTP credentials not found in environment.',
-    error: 'Missing SMTP credentials in .env. Please ensure SMTP_USER and SMTP_PASS are defined.',
+    message: 'Email delivery credentials not configured.',
+    error: 'Missing email credentials. Please configure SMTP_USER and SMTP_PASS (or RESEND_API_KEY) in environment variables.',
   };
 }

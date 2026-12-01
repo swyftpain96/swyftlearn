@@ -1,24 +1,16 @@
 'use server';
 
 import { randomBytes } from 'node:crypto';
-import type { InquiryFormData, ServerInquiryResponse } from './types/index.ts';
-import { sendEmail, type MailDeliveryResult } from './mailer.ts';
-import { requestContextStorage } from './request-context.ts';
+import { headers } from 'next/headers';
+import type { InquiryFormData, ServerInquiryResponse } from '../types';
+import { sendEmail, type MailDeliveryResult } from '../lib/mailer';
+import { extractIp, buildFingerprint } from '../lib/request-context';
 
-const TARGET_EMAIL = process.env.MENTOR_EMAIL || 'nikolamatic225@gmail.com';
+const TARGET_EMAIL = process.env.MENTOR_EMAIL?.trim() || 'nikolamatic225@gmail.com';
 
 let serverInquiryCounter = 0;
 
 export async function getServerInquiryCount(): Promise<number> {
-  return serverInquiryCounter;
-}
-
-export async function getServerCounter(): Promise<number> {
-  return serverInquiryCounter;
-}
-
-export async function updateServerCounter(change: number): Promise<number> {
-  serverInquiryCounter += change;
   return serverInquiryCounter;
 }
 
@@ -31,15 +23,13 @@ interface RateBucket {
   blockedUntil: number;
 }
 
-// Separate stores so IP and email are independently limited
 const emailBuckets = new Map<string, RateBucket>();
 const fingerprintBuckets = new Map<string, RateBucket>();
 
-/** Window: max submissions per key per time period. */
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
-const EMAIL_LIMIT_MAX = 3;                     // 3 per email per 15 min
-const FP_LIMIT_MAX = 5;                        // 5 per IP+UA per 15 min (slightly looser — shared NAT)
-const BLOCK_DURATION_MS = 60 * 60 * 1000;     // 1 hour block
+const EMAIL_LIMIT_MAX = 3;
+const FP_LIMIT_MAX = 5;
+const BLOCK_DURATION_MS = 60 * 60 * 1000; // 1 hour block
 
 function pruneBuckets(store: Map<string, RateBucket>) {
   const now = Date.now();
@@ -54,7 +44,7 @@ function checkBucket(
   store: Map<string, RateBucket>,
   key: string,
   max: number,
-  label: string,
+  label: string
 ): string | null {
   const now = Date.now();
   pruneBuckets(store);
@@ -82,20 +72,28 @@ function checkBucket(
   if (bucket.count > max) {
     bucket.blocked = true;
     bucket.blockedUntil = now + BLOCK_DURATION_MS;
-    return `Submission limit reached. Please wait 1 hour before submitting again.`;
+    return 'Submission limit reached. Please wait 1 hour before submitting again.';
   }
 
   return null;
 }
 
 function checkRateLimit(email: string, fingerprint: string): string | null {
-  // Check per-email limit first
-  const emailError = checkBucket(emailBuckets, email.toLowerCase(), EMAIL_LIMIT_MAX, ' from this email');
+  const emailError = checkBucket(
+    emailBuckets,
+    email.toLowerCase(),
+    EMAIL_LIMIT_MAX,
+    ' from this email'
+  );
   if (emailError) return emailError;
 
-  // Check per-IP+UA fingerprint limit
   if (fingerprint !== '00000000') {
-    const fpError = checkBucket(fingerprintBuckets, fingerprint, FP_LIMIT_MAX, ' from this device/network');
+    const fpError = checkBucket(
+      fingerprintBuckets,
+      fingerprint,
+      FP_LIMIT_MAX,
+      ' from this device/network'
+    );
     if (fpError) return fpError;
   }
 
@@ -123,24 +121,20 @@ const DISPOSABLE_EMAIL_DOMAINS = [
 function detectSpam(name: string, message: string, email: string): string | null {
   const combined = `${name} ${message}`.toLowerCase();
 
-  // Check disposable email domains
   const emailDomain = email.split('@')[1]?.toLowerCase() ?? '';
   if (DISPOSABLE_EMAIL_DOMAINS.includes(emailDomain)) {
     return 'Disposable email addresses are not accepted. Please use a real email address.';
   }
 
-  // Check for spam keywords in name or message
   const matchedKeyword = SPAM_KEYWORDS.find((kw) => combined.includes(kw));
   if (matchedKeyword) {
     return 'Your message was flagged as potential spam. Please remove any URLs or promotional content and try again.';
   }
 
-  // Name sanity: reject if it looks like a bot (all numbers, only symbols, etc.)
   if (/^\d+$/.test(name) || /^[^a-zA-ZÀ-ÿ]+$/.test(name)) {
     return 'Please enter your real full name.';
   }
 
-  // Message too short to be genuine (if provided)
   if (message && message.length < 10) {
     return 'Your message is too short. Please describe your goals in a bit more detail.';
   }
@@ -148,20 +142,13 @@ function detectSpam(name: string, message: string, email: string): string | null
   return null;
 }
 
-// ─── ID Generation ────────────────────────────────────────────────────────────
+// ─── ID & Validation ──────────────────────────────────────────────────────────
 
-/**
- * Generates a cryptographically unique inquiry ID.
- * Format: SP-<timestamp_base36>-<4_random_hex_bytes>
- * e.g.  SP-M4KW9V3F-A3F7B21C
- */
 function generateInquiryId(): string {
   const timePart = Date.now().toString(36).toUpperCase();
   const randomPart = randomBytes(4).toString('hex').toUpperCase();
   return `SP-${timePart}-${randomPart}`;
 }
-
-// ─── Validation ───────────────────────────────────────────────────────────────
 
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -172,17 +159,18 @@ function isValidEmail(email: string): boolean {
 export async function sendInquiryEmail(
   data: InquiryFormData
 ): Promise<ServerInquiryResponse> {
-  const cleanName = data.name?.trim() ?? '';
-  const cleanEmail = data.email?.trim() ?? '';
-  const cleanMessage = data.message?.trim() ?? '';
-  const languages = Array.isArray(data.languages) ? data.languages : [];
+  const cleanName = typeof data?.name === 'string' ? data.name.trim() : '';
+  const cleanEmail = typeof data?.email === 'string' ? data.email.trim() : '';
+  const cleanMessage = typeof data?.message === 'string' ? data.message.trim() : '';
+  const languages = Array.isArray(data?.languages)
+    ? data.languages.filter((l): l is string => typeof l === 'string').slice(0, 12)
+    : [];
 
-  // ── Read request context (IP + fingerprint) threaded via AsyncLocalStorage ──
-  const reqCtx = requestContextStorage.getStore();
-  const fingerprint = reqCtx?.fingerprint ?? '00000000';
-  const clientIp = reqCtx?.ip ?? 'unknown';
+  const hdrs = await headers();
+  const clientIp = extractIp(hdrs);
+  const userAgent = hdrs.get('user-agent') ?? 'unknown';
+  const fingerprint = buildFingerprint(clientIp, userAgent);
 
-  // ── Basic validation ──
   if (!cleanName || cleanName.length < 2) {
     return {
       success: false,
@@ -201,10 +189,9 @@ export async function sendInquiryEmail(
     };
   }
 
-  // ── Spam detection ──
   const spamReason = detectSpam(cleanName, cleanMessage, cleanEmail);
   if (spamReason) {
-    console.warn(`🚫 [SPAM BLOCKED] ${cleanEmail} (${clientIp}): ${spamReason}`);
+    console.warn(`🚫 [SPAM BLOCKED] ${clientIp}: ${spamReason}`);
     return {
       success: false,
       message: spamReason,
@@ -213,10 +200,9 @@ export async function sendInquiryEmail(
     };
   }
 
-  // ── Rate limiting (email + IP/UA fingerprint) ──
   const rateLimitError = checkRateLimit(cleanEmail, fingerprint);
   if (rateLimitError) {
-    console.warn(`🛑 [RATE LIMITED] ${cleanEmail} fp=${fingerprint} ip=${clientIp}: ${rateLimitError}`);
+    console.warn(`🛑 [RATE LIMITED] fp=${fingerprint} ip=${clientIp}: ${rateLimitError}`);
     return {
       success: false,
       message: rateLimitError,
@@ -231,24 +217,18 @@ export async function sendInquiryEmail(
 
   const emailSubject = `[SwyftPain Mentorship] New Inquiry from ${cleanName} (${inquiryId})`;
   const emailText = [
-    `SWYFTPAIN MENTORSHIP INQUIRY`,
-    `----------------------------------------`,    `Inquiry ID:   ${inquiryId}`,
+    'SWYFTPAIN MENTORSHIP INQUIRY',
+    '----------------------------------------',
+    `Inquiry ID:   ${inquiryId}`,
     `Timestamp:    ${timestamp}`,
     `From:         ${cleanName} <${cleanEmail}>`,
     `Reply-To:     ${cleanEmail}`,
     `Languages:    ${languages.length > 0 ? languages.join(', ') : 'Not specified'}`,
-    `----------------------------------------`,
-    `Goals / Message:`,
+    '----------------------------------------',
+    'Goals / Message:',
     cleanMessage || '(No additional message provided)',
-    `----------------------------------------`,
+    '----------------------------------------',
   ].join('\n');
-
-  console.log('\n' + '='.repeat(60));
-  console.log(`📬 [INQUIRY RECEIVED] Dispatching email to ${TARGET_EMAIL}`);
-  console.log(`Sender:   ${cleanName} <${cleanEmail}>`);
-  console.log(`ID:       ${inquiryId}`);
-  console.log(`Topics:   ${languages.join(', ') || 'General'}`);
-  console.log('='.repeat(60));
 
   let deliveryResult: MailDeliveryResult;
   try {
@@ -262,7 +242,7 @@ export async function sendInquiryEmail(
     });
   } catch (sendErr) {
     const errorMsg = sendErr instanceof Error ? sendErr.message : String(sendErr);
-    console.error(`❌ [MAIL ERROR] Failed to send email to ${TARGET_EMAIL}:`, errorMsg);
+    console.error('❌ [MAIL ERROR] Failed to send inquiry email:', errorMsg);
     deliveryResult = {
       delivered: false,
       method: 'none',
@@ -272,10 +252,6 @@ export async function sendInquiryEmail(
   }
 
   if (!deliveryResult.delivered) {
-    console.warn(
-      `⚠️ [MAIL WARNING] Email could not be delivered: ${deliveryResult.error}\n` +
-      `💡 TIP: Ensure SMTP credentials are set in .env.`
-    );
     return {
       success: false,
       message:
@@ -293,11 +269,10 @@ export async function sendInquiryEmail(
     };
   }
 
-  console.log(`✅ [MAIL SUCCESS] Delivered to ${TARGET_EMAIL} via ${deliveryResult.method}`);
-
   return {
     success: true,
-    message: "Thank you for reaching out! Your inquiry has been sent. I'll review your goals and email you back within 24 hours.",
+    message:
+      "Thank you for reaching out! Your inquiry has been sent. I'll review your goals and email you back within 24 hours.",
     timestamp,
     inquiryId,
     details: {

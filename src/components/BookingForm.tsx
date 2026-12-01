@@ -1,8 +1,10 @@
+'use client';
+
 import React, { useState, type FormEvent } from 'react';
-import { LANGS } from '../data/languages.ts';
-import type { InquiryState, InquiryFormData } from '../types/index.ts';
-import { sendInquiryEmail } from '../action.tsx';
-import { StatusIndicator } from './StatusIndicator.tsx';
+import { LANGS } from '../data/languages';
+import type { InquiryState, InquiryFormData } from '../types';
+import { sendInquiryEmail } from '../app/actions';
+import { StatusIndicator } from './StatusIndicator';
 
 export function BookingForm() {
   const [selectedLangs, setSelectedLangs] = useState<string[]>([]);
@@ -45,7 +47,7 @@ export function BookingForm() {
           status: 'error',
           message:
             response.message ||
-            'Could not deliver email. Please check your SMTP configuration in .env.',
+            'Could not deliver email. Please check your email environment variables.',
         });
       }
     } catch (err: unknown) {

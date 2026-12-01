@@ -1,6 +1,6 @@
 import React from 'react';
-import { getSpokenLanguages, getCodeLanguages } from '../data/languages.ts';
-import { LanguageCard } from './LanguageCard.tsx';
+import { getSpokenLanguages, getCodeLanguages } from '../data/languages';
+import { LanguageCard } from './LanguageCard';
 
 export function Curriculum() {
   const spokenLangs = getSpokenLanguages();

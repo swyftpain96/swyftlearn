@@ -1,5 +1,7 @@
+'use client';
+
 import React from 'react';
-import { useTheme } from '../hooks/useTheme.ts';
+import { useTheme } from '../hooks/useTheme';
 
 export interface DarkModeToggleProps {
   className?: string;

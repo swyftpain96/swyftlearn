@@ -1,7 +1,9 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
-import { LANGS } from '../data/languages.ts';
-import { IDEAS } from '../data/ideas.ts';
-import type { Language } from '../types/index.ts';
+import { LANGS } from '../data/languages';
+import { IDEAS } from '../data/ideas';
+import type { Language } from '../types';
 
 export function Translator() {
   const [ideaIndex, setIdeaIndex] = useState<number>(0);
@@ -17,11 +19,13 @@ export function Translator() {
     return () => clearInterval(interval);
   }, [autoPlay]);
 
-  const currentLang: Language = LANGS[langIndex] ?? LANGS[0];
+  const currentLang: Language | undefined = LANGS[langIndex] ?? LANGS[0];
   const currentIdea = IDEAS[ideaIndex] ?? IDEAS[0];
   const fullText: string =
-    currentIdea.out[currentLang.id as keyof typeof currentIdea.out] || '';
-  const isCode = currentLang.kind === 'code';
+    currentIdea && currentLang
+      ? currentIdea.out[currentLang.id as keyof typeof currentIdea.out] || ''
+      : '';
+  const isCode = currentLang?.kind === 'code';
 
   // Typing effect
   const [typed, setTyped] = useState<string>(fullText);
@@ -64,7 +68,7 @@ export function Translator() {
       <p className="mt-6 text-xs font-semibold uppercase tracking-wider text-white/50">
         In Plain English:{' '}
         <span className="normal-case text-white/90 font-normal">
-          {currentIdea.en}
+          {currentIdea?.en}
         </span>
       </p>
 

@@ -1,4 +1,4 @@
-import type { Language, SpokenLanguage, CodeLanguage } from '../types/index.ts';
+import type { Language, SpokenLanguage, CodeLanguage } from '../types';
 
 export const LANGS: readonly Language[] = [
   {

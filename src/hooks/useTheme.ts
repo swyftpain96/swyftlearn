@@ -1,5 +1,7 @@
+'use client';
+
 import { useState, useEffect, useCallback } from 'react';
-import type { Theme } from '../types/index.ts';
+import type { Theme } from '../types';
 
 const STORAGE_KEY = 'swyftpain-theme';
 

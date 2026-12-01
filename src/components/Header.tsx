@@ -1,5 +1,5 @@
 import React from 'react';
-import { DarkModeToggle } from './DarkModeToggle.tsx';
+import { DarkModeToggle } from './DarkModeToggle';
 
 export function Header() {
   return (
